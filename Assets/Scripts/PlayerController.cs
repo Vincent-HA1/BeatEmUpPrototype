@@ -6,7 +6,17 @@ public class PlayerController : MonoBehaviour
     [Header("References")]
     [SerializeField] Transform leftFootPoint;
     [SerializeField] Transform rightFootPoint;
+    [SerializeField] Transform forwardPoint;
+    [SerializeField] Transform backwardPoint;
+    [SerializeField] Transform upPoint;
+    [SerializeField] Transform downPoint;
+
     [SerializeField] Vector2 footSize = new Vector2(0.25f, 0.12f);
+
+    [Header("Collision")]
+    [SerializeField] BoxCollider2D movementCollider;
+    [SerializeField] LayerMask obstacleLayer;
+    [SerializeField] float collisionSkin = 0.02f;
 
     [Header("Components")]
     Rigidbody2D rigid;
@@ -90,9 +100,93 @@ public class PlayerController : MonoBehaviour
         ApplyMovement();
     }
 
+    Vector2 ResolveMovement(Vector2 movement)
+    {
+        Bounds bounds = movementCollider.bounds;
+
+        float allowedX = movement.x;
+        float allowedY = movement.y;
+
+        // --------------------------------
+        // Horizontal collision
+        // --------------------------------
+
+        if (Mathf.Abs(movement.x) > 0.001f)
+        {
+            Vector2 direction = movement.x > 0
+                ? Vector2.right
+                : Vector2.left;
+
+            RaycastHit2D hit = Physics2D.BoxCast(
+                bounds.center,
+                bounds.size,
+                0f,
+                direction,
+                Mathf.Abs(movement.x),
+                obstacleLayer
+            );
+
+            if (hit.collider != null)
+            {
+                allowedX = direction.x *
+                    Mathf.Max(0, hit.distance - collisionSkin);
+            }
+        }
+
+        // --------------------------------
+        // Vertical collision
+        // --------------------------------
+
+        if (Mathf.Abs(movement.y) > 0.001f)
+        {
+            Vector2 direction = movement.y > 0
+                ? Vector2.up
+                : Vector2.down;
+
+            // Account for the horizontal movement first
+            Vector2 shiftedCenter = (Vector2)bounds.center + new Vector2(allowedX, 0);
+
+            RaycastHit2D hit = Physics2D.BoxCast(
+                shiftedCenter,
+                bounds.size,
+                0f,
+                direction,
+                Mathf.Abs(movement.y),
+                obstacleLayer
+            );
+
+            if (hit.collider != null)
+            {
+                allowedY = direction.y *
+                    Mathf.Max(0, hit.distance - collisionSkin);
+            }
+        }
+
+        return new Vector2(allowedX, allowedY);
+    }
+
     void CollisionDetection()
     {
-        cannotMove = Physics2D.Raycast(transform.position + new Vector3(0, verticalOffsetForCheck), movementInput, 0.3f, groundLayer);
+        Vector2 startPos = transform.position;
+        if(inputHandler.movement.x > 0)
+        {
+            startPos.x = forwardPoint.position.x;
+        }
+        else if(inputHandler.movement.x < 0)
+        {
+            startPos.x = backwardPoint.position.x;
+        }
+
+        //if(inputHandler.movement.y > 0)
+        //{
+        //    startPos.y = upPoint.position.y;
+
+        //}
+        //else if(inputHandler.movement.y < 0)
+        //{
+        //    startPos.y = downPoint.position.y;
+        //}
+        cannotMove = Physics2D.Raycast(startPos, inputHandler.movement.normalized, 0.3f, groundLayer);
 
     }
 
@@ -115,6 +209,19 @@ public class PlayerController : MonoBehaviour
             0,
             groundLayer
         );
+
+        if (isJumping)
+        {
+            //If in air
+            //
+
+            if(left || right)
+            {
+                //if the ground is below, land on it
+                onGround = true;
+                isJumping = false;
+            }
+        }
 
         //onGround = (left || right) ? true : onGround;
 
@@ -309,7 +416,7 @@ public class PlayerController : MonoBehaviour
 
     void ApplyMovement()
     {
-        if (cannotMove) return;
+        //if (cannotMove) return;
 
         if (!isJumping)
         {
@@ -361,9 +468,13 @@ public class PlayerController : MonoBehaviour
         }
 
         Vector2 finalMovement = new Vector2(dx, dy);
-        Vector2 newPos = rigid.position + finalMovement;
+        Vector2 allowedMovement = ResolveMovement(finalMovement);
+
+        //Vector2 newPos = rigid.position + finalMovement;
+        Vector2 newPos = rigid.position + allowedMovement;
 
         rigid.MovePosition(newPos);
+
         //Check if the jump should end
         if (isJumping)
         {
